@@ -1,0 +1,33 @@
+if (-not (Test-Path ".gitignore")) {
+@"
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.venv/
+venv/
+env/
+.pytest_cache/
+.mypy_cache/
+
+# ROS2 / colcon
+build/
+install/
+log/
+
+# VSCode
+.vscode/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Secrets / Tokens
+*.token
+*.tokens
+*.json
+.bexio_token.json
+.bexio_token*.json
+"@ | Out-File -Encoding utf8 .gitignore
+}

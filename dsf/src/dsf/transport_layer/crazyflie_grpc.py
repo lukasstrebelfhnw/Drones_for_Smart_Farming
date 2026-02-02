@@ -1,0 +1,1 @@
+# if the drone also supports edgeflux, use the edgeflux_ws.py transport layer instead
