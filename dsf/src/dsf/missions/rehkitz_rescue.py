@@ -21,6 +21,8 @@ class RehkitzParams:
     enable_lidar_avoid: bool = True
     enable_rehkitz_avoid: bool = True
     pose_lpf_alpha: float = 0.0     # [0..1] extra smoothing (0 = off)
+    min_waypoint_dist: float = 0.25 # [m] decimate close waypoints
+    min_goal_time: float = 0.4      # [s] minimum time per goal before switching
 
     goto_params: dict = field(default_factory=lambda: DEFAULT_GOTO_PARAMS_ROVER)
 
@@ -285,6 +287,16 @@ def _plan_rehkitz_avoid(waypoints, rehkitz, params: RehkitzParams, field):
     return out
 
 
+def _decimate_waypoints(waypoints, min_dist):
+    if not waypoints:
+        return waypoints
+    out = [waypoints[0]]
+    for p in waypoints[1:]:
+        if _norm(_vec(out[-1], p)) >= min_dist:
+            out.append(p)
+    return out
+
+
 def _lidar_obstacle_ahead(scan, yaw, params: RehkitzParams):
     if not scan or not scan.get("ranges"):
         return False
@@ -321,30 +333,7 @@ class RehkitzRescueMission:
         self.field = field_corners  # clockwise list of 4
         self.rehkitz = list(rehkitz_positions or [])
 
-        # Waypoints
-        entry_path, entry_pt = build_entry_path(start, self.field)
-        exit_path, _ = build_exit_path(end, self.field)
-
-        lane_wps = build_lanes(self.field, self.params.lane_spacing)
-        if lane_wps and entry_pt:
-            # rotate by lane-pair boundary to keep boustrophedon continuity
-            idx_min = min(range(len(lane_wps)), key=lambda i: _norm(_vec(entry_pt, lane_wps[i])))
-            idx_pair = idx_min - (idx_min % 2)
-            lane_wps = lane_wps[idx_pair:] + lane_wps[:idx_pair]
-
-        self.base_waypoints = []
-        self.base_waypoints.extend(entry_path)
-        self.base_waypoints.extend(lane_wps)
-        self.base_waypoints.extend(exit_path)
-        self.base_waypoints.append(self.end)
-
-        if self.params.enable_rehkitz_avoid and self.rehkitz:
-            self.base_waypoints = _plan_rehkitz_avoid(
-                self.base_waypoints,
-                self.rehkitz,
-                self.params,
-                self.field,
-            )
+        self.base_waypoints: list[tuple[float, float]] = []
 
         self.temp_waypoints: list[tuple[float, float]] = []
 
@@ -354,13 +343,46 @@ class RehkitzRescueMission:
         self.last_avoid_t = 0.0
         self.lidar_clear_count = 0
 
+        self._rebuild_plan()
+        self._goal_start_t = None
+
     def add_rehkitz(self, x, y):
         self.rehkitz.append((float(x), float(y)))
+        self._rebuild_plan()
 
     def remove_rehkitz(self, index: int):
         if index < 0 or index >= len(self.rehkitz):
             return
         self.rehkitz.pop(index)
+        self._rebuild_plan()
+
+    def _rebuild_plan(self):
+        # Waypoints: compute once; only rebuild when rehkitz list changes
+        entry_path, entry_pt = build_entry_path(self.start, self.field)
+        exit_path, _ = build_exit_path(self.end, self.field)
+
+        lane_wps = build_lanes(self.field, self.params.lane_spacing)
+        if lane_wps and entry_pt:
+            # rotate by lane-pair boundary to keep boustrophedon continuity
+            idx_min = min(range(len(lane_wps)), key=lambda i: _norm(_vec(entry_pt, lane_wps[i])))
+            idx_pair = idx_min - (idx_min % 2)
+            lane_wps = lane_wps[idx_pair:] + lane_wps[:idx_pair]
+
+        base = []
+        base.extend(entry_path)
+        base.extend(lane_wps)
+        base.extend(exit_path)
+        base.append(self.end)
+
+        if self.params.enable_rehkitz_avoid and self.rehkitz:
+            base = _plan_rehkitz_avoid(base, self.rehkitz, self.params, self.field)
+
+        base = _decimate_waypoints(base, self.params.min_waypoint_dist)
+
+        self.base_waypoints = base
+        # Keep current index in range
+        if self.idx >= len(self.base_waypoints):
+            self.idx = max(0, len(self.base_waypoints) - 1)
 
     def get_state(self):
         return {
@@ -426,34 +448,24 @@ class RehkitzRescueMission:
                 elif _point_in_poly(cand_b, self.field):
                     self._insert_avoid_point(cand_b, "lidar")
 
-        # Rehkitz avoidance
-        if self.params.enable_rehkitz_avoid:
-            if self.active_avoid == "reh":
-                clear = True
-                for r in self.rehkitz:
-                    if _norm(_vec(pos, r)) <= (self.params.avoid_radius + self.params.avoid_hysteresis):
-                        clear = False
-                        break
-                if clear:
-                    self.active_avoid = None
-
-            if self.active_avoid is None and (now - self.last_avoid_t) > 1.5:
-                for r in self.rehkitz:
-                    if _norm(_vec(pos, r)) <= self.params.avoid_radius:
-                        # pick a point around the rehkitz, perpendicular to path direction
-                        target = self.temp_waypoints[0] if self.temp_waypoints else self.base_waypoints[self.idx]
-                        path_dir = _unit(_vec(pos, target))
-                        side = _perp(path_dir)
-                        cand_a = _project_point_along_dir(r, side, self.params.avoid_radius + self.params.avoid_margin)
-                        cand_b = _project_point_along_dir(r, side, -(self.params.avoid_radius + self.params.avoid_margin))
-                        if _point_in_poly(cand_a, self.field):
-                            self._insert_avoid_point(cand_a, "reh")
-                        elif _point_in_poly(cand_b, self.field):
-                            self._insert_avoid_point(cand_b, "reh")
-                        break
+        # Rehkitz avoidance is planned in _rebuild_plan (no dynamic replan here)
 
         # Current goal
         goal = self.temp_waypoints[0] if self.temp_waypoints else self.base_waypoints[self.idx]
+        if self._goal_start_t is None:
+            self._goal_start_t = time.monotonic()
+
+        # Skip goals that are effectively behind the next goal direction
+        if self.idx + 1 < len(self.base_waypoints):
+            next_goal = self.base_waypoints[self.idx + 1]
+            v_goal = _unit(_vec(pos, goal))
+            v_next = _unit(_vec(pos, next_goal))
+            if _dot(v_goal, v_next) < -0.3 and _norm(_vec(pos, goal)) < self.params.min_waypoint_dist:
+                self.idx += 1
+                self.goto_state.clear()
+                self._goal_start_t = time.monotonic()
+                goal = self.base_waypoints[self.idx]
+
         done, v, w = goto_point_step(
             telemetry=self.telemetry,
             goal=goal,
@@ -461,12 +473,13 @@ class RehkitzRescueMission:
             params=self.params.goto_params,
         )
 
-        if done:
+        if done and (time.monotonic() - self._goal_start_t) >= self.params.min_goal_time:
             if self.temp_waypoints:
                 self.temp_waypoints.pop(0)
             else:
                 self.idx += 1
             self.goto_state.clear()
+            self._goal_start_t = None
             # Reset avoid only when clear conditions are met
             if self.active_avoid == "reh":
                 clear = True
@@ -476,4 +489,7 @@ class RehkitzRescueMission:
                         break
                 if clear:
                     self.active_avoid = None
+        elif done:
+            # wait for min_goal_time to avoid rapid goal switching
+            self.goto_state.clear()
         return False, v, w
