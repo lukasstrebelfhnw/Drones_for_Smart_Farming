@@ -35,7 +35,6 @@ class CmdSetYaw:
 class CmdSetPosition:
     x: float
     y: float
-    z: float
 
 @dataclass(frozen=True)
 class Pose2D:

@@ -46,7 +46,7 @@ class RoverEdgefluxAdapter:
         if isinstance(cmd, (CmdStop, CmdEmergencyStop)):
             return self.send_stop_command(cmd)
         if isinstance(cmd, CmdSetYaw):
-            return self.send_set_yaw_command(cmd)
+            return self.send_set_yaw(cmd)
         
 
         raise ValueError(f"Unsupported command for RoverEdgefluxAdapter: {cmd!r}")
@@ -93,16 +93,8 @@ class RoverEdgefluxAdapter:
         msg = {"data": b}
         self.ws_client.publish(topic, msg)
 
-"""
-    def getpose2d_command(self) -> Pose2D:
-        if self.telemetry is None:
-            raise ValueError("TelemetryStore not set in RoverEdgefluxAdapter")
-
-        tele = self.telemetry.get_pose2d_filtered()
-        return Pose2D(
-            x=float(tele["x"]),
-            y=float(tele["y"]),
-            yaw=float(tele["yaw"]),
-            timestamp=float(tele["timestamp"]),
-        )
-"""
+    def send_set_yaw(self, cmd: CmdSetYaw) -> None:
+        # std_msgs/Float64 -> {"data": <float>}
+        topic = f"{self.namespace}/set_yaw"
+        msg = {"data": float(cmd.yaw)}  # yaw in rad (z.B. pi/2)
+        self.ws_client.publish(topic, msg)

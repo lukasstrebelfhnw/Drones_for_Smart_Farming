@@ -1,0 +1,810 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>DSF Rehkitz Dashboard</title>
+    <style>
+      :root {
+        --bg: #f4f7f3;
+        --panel: #ffffff;
+        --grid: rgba(0, 0, 0, 0.08);
+        --field: #b9e4c9;
+        --field-edge: #2f7d50;
+        --lane: rgba(47, 125, 80, 0.35);
+        --rover: #e0892f;
+        --reh: #8b5a2b;
+        --start: #2f86eb;
+        --end: #2f9e44;
+        --path-planned: #e03131;
+        --path-driven: #f59f00;
+        --text: #15211b;
+        --muted: #5a6b63;
+      }
+
+      body {
+        margin: 0;
+        font-family: "Gill Sans", "Trebuchet MS", "Segoe UI", sans-serif;
+        background: radial-gradient(circle at 20% 10%, #ffffff, var(--bg));
+        color: var(--text);
+      }
+
+      header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        padding: 14px 18px;
+        background: linear-gradient(90deg, #f7faf7, #eef3ef);
+        border-bottom: 1px solid rgba(0, 0, 0, 0.08);
+      }
+
+      header h1 {
+        margin: 0;
+        font-size: 18px;
+        letter-spacing: 0.5px;
+      }
+
+      .grid {
+        display: grid;
+        grid-template-columns: 1fr 340px;
+        gap: 14px;
+        padding: 14px;
+      }
+
+      #map {
+        width: 100%;
+        height: calc(100vh - 86px);
+        background: var(--panel);
+        border: 1px solid rgba(0, 0, 0, 0.12);
+        border-radius: 10px;
+      }
+
+      .panel {
+        background: var(--panel);
+        border: 1px solid rgba(0, 0, 0, 0.12);
+        border-radius: 10px;
+        padding: 10px;
+        height: calc(100vh - 86px);
+        overflow: auto;
+      }
+
+      .panel h2 {
+        font-size: 14px;
+        margin: 6px 0 8px 0;
+        text-transform: uppercase;
+        color: var(--muted);
+      }
+
+      .muted {
+        color: var(--muted);
+        font-size: 12px;
+      }
+
+      #rehkitzList button {
+        padding: 4px 6px;
+        border-radius: 6px;
+        font-size: 12px;
+      }
+
+      .panel form {
+        display: grid;
+        gap: 8px;
+        margin-bottom: 12px;
+      }
+
+      .panel label {
+        font-size: 12px;
+        color: var(--muted);
+      }
+
+      .panel input,
+      .panel textarea,
+      .panel button {
+        font: inherit;
+        padding: 8px;
+        border-radius: 8px;
+        border: 1px solid rgba(0, 0, 0, 0.15);
+        background: #f6f7f6;
+        color: var(--text);
+      }
+
+      .panel button {
+        cursor: pointer;
+        background: #e6f3ea;
+      }
+
+      .panel button.stop {
+        background: #ffd6d6;
+      }
+
+      .kv {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 6px 10px;
+        font-size: 13px;
+      }
+
+      .badge {
+        padding: 4px 8px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.08);
+        display: inline-block;
+        font-size: 12px;
+      }
+
+      .section {
+        padding: 10px;
+        border-radius: 10px;
+        background: #f9fbf9;
+        border: 1px solid rgba(0, 0, 0, 0.08);
+        margin-bottom: 10px;
+      }
+
+      .section-title {
+        font-size: 12px;
+        letter-spacing: 0.6px;
+        text-transform: uppercase;
+        color: var(--muted);
+        margin: 0 0 8px 0;
+      }
+
+      .row-2 {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 8px;
+      }
+
+      .btn-primary {
+        background: #d8efe1;
+        border: 1px solid rgba(0, 0, 0, 0.12);
+      }
+
+      .btn-danger {
+        background: #ffd6d6;
+        border: 1px solid rgba(0, 0, 0, 0.12);
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>DSF Rehkitz Dashboard</h1>
+      <span id="missionStatus" class="badge">Mission: IDLE</span>
+    </header>
+    <div class="grid">
+      <canvas id="map"></canvas>
+      <div class="panel">
+        <div class="section">
+          <div class="section-title">Mission Start</div>
+          <form id="startForm">
+            <label>Feld-Eckpunkte (je Zeile: x y)</label>
+            <textarea name="field_corners" rows="4" required>-24 3
+-24 4.5
+-22.5 4.5
+-22.5 3</textarea>
+            <div class="row-2">
+              <div>
+                <label>Fahrgassenabstand (m)</label>
+                <input name="lane_spacing" type="number" step="0.01" value="0.3" required />
+              </div>
+              <div>
+                <label>Umfahrungsradius (m)</label>
+                <input name="avoid_radius" type="number" step="0.01" value="0.5" required />
+              </div>
+            </div>
+            <label>
+              <input name="enable_lidar_avoid" type="checkbox" value="1" checked />
+              Lidar-Umfahrung aktiv
+            </label>
+            <label>
+              <input name="enable_rehkitz_avoid" type="checkbox" value="1" checked />
+              Rehkitz-Umfahrung aktiv
+            </label>
+            <label>Rehkitz-Positionen (optional, je Zeile: x y)</label>
+            <textarea name="rehkitz_positions" rows="2">-23.25 3.75</textarea>
+            <div class="row-2">
+              <div>
+                <label>Start (optional, x y)</label>
+                <input name="start" type="text" placeholder="z.B. -24 3" />
+              </div>
+              <div>
+                <label>Ende (optional, x y)</label>
+                <input name="end" type="text" placeholder="z.B. -22.5 3" />
+              </div>
+            </div>
+            <button type="button" id="previewBtn" class="btn-primary">Parameter setzen</button>
+            <button type="submit" class="btn-primary">Rehkitz-Mission starten</button>
+          </form>
+        </div>
+
+        <div class="section">
+          <div class="section-title">Rehkitz Add</div>
+          <div class="row-2">
+            <div>
+              <label>X</label>
+              <input id="rehkitzX" type="number" step="0.01" placeholder="z.B. -23.25" />
+            </div>
+            <div>
+              <label>Y</label>
+              <input id="rehkitzY" type="number" step="0.01" placeholder="z.B. 3.75" />
+            </div>
+          </div>
+          <button id="rehkitzAddBtn" class="btn-primary">Rehkitz hinzufügen</button>
+          <div id="rehkitzMsg" class="badge"></div>
+          <div class="section-title" style="margin-top:10px;">Rehkitz Liste</div>
+          <div id="rehkitzList"></div>
+        </div>
+
+        <div class="section">
+          <div class="section-title">Speed</div>
+          <label>Max. Geschwindigkeit (m/s)</label>
+          <input id="speedSlider" type="range" min="0.05" max="0.65" step="0.05" value="0.3" />
+          <div class="kv">
+            <div>Aktuell</div><div id="speedValue">0.3</div>
+          </div>
+        </div>
+
+        <div class="section">
+          <div class="section-title">Pose Source</div>
+          <label>
+            <input type="radio" name="poseSource" value="odom_filtered" checked />
+            Odom Filtered (x,y)
+          </label>
+          <label>
+            <input type="radio" name="poseSource" value="locopos_filtered" />
+            LocoPos Filtered (x,y)
+          </label>
+          <div class="section-title" style="margin-top:10px;">Yaw Source</div>
+          <label>
+            <input type="radio" name="yawSource" value="heading" checked />
+            Heading
+          </label>
+          <label>
+            <input type="radio" name="yawSource" value="lidar" />
+            Lidar
+          </label>
+          <label>
+            <input type="radio" name="yawSource" value="odom" />
+            Odom
+          </label>
+        </div>
+
+        <div class="section">
+          <div class="section-title">Status</div>
+          <div class="kv" id="roverInfo"></div>
+          <div class="kv" id="missionInfo"></div>
+          <div class="kv" id="paramInfo"></div>
+          <button id="stopBtn" class="btn-danger stop">Stop</button>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      const map = document.getElementById("map");
+      const ctx = map.getContext("2d");
+      const roverInfo = document.getElementById("roverInfo");
+      const missionInfo = document.getElementById("missionInfo");
+      const paramInfo = document.getElementById("paramInfo");
+      const missionStatus = document.getElementById("missionStatus");
+
+      function resize() {
+        map.width = map.clientWidth;
+        map.height = map.clientHeight;
+      }
+      window.addEventListener("resize", resize);
+      resize();
+
+      function fmt(n) {
+        return (Math.round(n * 100) / 100).toFixed(2);
+      }
+
+      const trail = [];
+      let filteredPose = null;
+
+      function drawState(state) {
+        ctx.clearRect(0, 0, map.width, map.height);
+
+        const pts = [];
+        const hasField = state.field_corners && state.field_corners.length >= 4;
+        if (hasField) {
+          pts.push(...state.field_corners);
+          if (state.start) pts.push(state.start);
+          if (state.end) pts.push(state.end);
+        } else {
+          if (state.field_corners) pts.push(...state.field_corners);
+          if (state.rehkitz_positions) pts.push(...state.rehkitz_positions);
+          if (state.planned_waypoints) pts.push(...state.planned_waypoints);
+          if (state.current_waypoints) pts.push(...state.current_waypoints);
+          if (state.start) pts.push(state.start);
+          if (state.end) pts.push(state.end);
+        }
+        if (state.rover) pts.push(state.rover);
+
+        if (pts.length === 0) {
+          ctx.fillStyle = "#999";
+          ctx.fillText("Keine Daten", 20, 20);
+          return;
+        }
+
+        let minX = pts[0][0], maxX = pts[0][0], minY = pts[0][1], maxY = pts[0][1];
+        for (const [x, y] of pts) {
+          minX = Math.min(minX, x);
+          maxX = Math.max(maxX, x);
+          minY = Math.min(minY, y);
+          maxY = Math.max(maxY, y);
+        }
+
+        const pad = 0.8;
+        minX -= pad; maxX += pad; minY -= pad; maxY += pad;
+
+        // If only one point, expand bounds to show rover clearly
+        if (Math.abs(maxX - minX) < 0.2 && Math.abs(maxY - minY) < 0.2) {
+          minX -= 1.0; maxX += 1.0;
+          minY -= 1.0; maxY += 1.0;
+        }
+        const scaleX = map.width / (maxX - minX);
+        const scaleY = map.height / (maxY - minY);
+        const scale = Math.min(scaleX, scaleY);
+        const offsetX = (map.width - (maxX - minX) * scale) / 2;
+        const offsetY = (map.height - (maxY - minY) * scale) / 2;
+
+        function toCanvas(p) {
+          const x = offsetX + (p[0] - minX) * scale;
+          const y = map.height - (offsetY + (p[1] - minY) * scale);
+          return [x, y];
+        }
+
+        // Grid (10 cm in world coordinates)
+        if (pts.length > 0) {
+          const step = 0.1;
+          const gx0 = Math.floor(minX / step) * step;
+          const gx1 = Math.ceil(maxX / step) * step;
+          const gy0 = Math.floor(minY / step) * step;
+          const gy1 = Math.ceil(maxY / step) * step;
+          ctx.strokeStyle = "rgba(0,0,0,0.08)";
+          ctx.lineWidth = 1;
+          for (let gx = gx0; gx <= gx1 + 1e-6; gx += step) {
+            const a = toCanvas([gx, minY]);
+            const b = toCanvas([gx, maxY]);
+            ctx.beginPath();
+            ctx.moveTo(a[0], a[1]);
+            ctx.lineTo(b[0], b[1]);
+            ctx.stroke();
+          }
+          for (let gy = gy0; gy <= gy1 + 1e-6; gy += step) {
+            const a = toCanvas([minX, gy]);
+            const b = toCanvas([maxX, gy]);
+            ctx.beginPath();
+            ctx.moveTo(a[0], a[1]);
+            ctx.lineTo(b[0], b[1]);
+            ctx.stroke();
+          }
+        }
+
+        // Axes
+        const origin = toCanvas([0, 0]);
+        ctx.strokeStyle = "rgba(0,0,0,0.35)";
+        ctx.beginPath();
+        ctx.moveTo(0, origin[1]);
+        ctx.lineTo(map.width, origin[1]);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(origin[0], 0);
+        ctx.lineTo(origin[0], map.height);
+        ctx.stroke();
+
+        // Field
+        if (state.field_corners && state.field_corners.length >= 4) {
+          ctx.fillStyle = "rgba(31,107,59,0.6)";
+          ctx.strokeStyle = "rgba(122,208,138,0.9)";
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          const c0 = toCanvas(state.field_corners[0]);
+          ctx.moveTo(c0[0], c0[1]);
+          for (let i = 1; i < state.field_corners.length; i++) {
+            const c = toCanvas(state.field_corners[i]);
+            ctx.lineTo(c[0], c[1]);
+          }
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        }
+
+        // Lane lines (from params)
+        if (state.field_corners && state.field_corners.length >= 4 && state.params && state.params.lane_spacing) {
+          const p0 = state.field_corners[0];
+          const p1 = state.field_corners[1];
+          const p3 = state.field_corners[3];
+          const u = [p1[0] - p0[0], p1[1] - p0[1]];
+          const v = [p3[0] - p0[0], p3[1] - p0[1]];
+          const lu = Math.hypot(u[0], u[1]);
+          const lv = Math.hypot(v[0], v[1]);
+          if (lu > 1e-6 && lv > 1e-6) {
+            const uHat = [u[0] / lu, u[1] / lu];
+            const vHat = [v[0] / lv, v[1] / lv];
+            const spacing = Math.max(0.01, state.params.lane_spacing);
+            const lanes = Math.floor(lv / spacing) + 1;
+            ctx.strokeStyle = "rgba(122,208,138,0.35)";
+            ctx.lineWidth = 1.5;
+            for (let i = 0; i < lanes; i++) {
+              const s = Math.min(i * spacing, lv);
+              const a = [p0[0] + vHat[0] * s, p0[1] + vHat[1] * s];
+              const b = [a[0] + uHat[0] * lu, a[1] + uHat[1] * lu];
+              const ca = toCanvas(a);
+              const cb = toCanvas(b);
+              ctx.beginPath();
+              ctx.moveTo(ca[0], ca[1]);
+              ctx.lineTo(cb[0], cb[1]);
+              ctx.stroke();
+            }
+          }
+        }
+
+        // Planned path (red)
+        if (state.planned_waypoints && state.planned_waypoints.length > 1) {
+          ctx.strokeStyle = "rgba(255,92,92,0.75)";
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          const p0 = toCanvas(state.planned_waypoints[0]);
+          ctx.moveTo(p0[0], p0[1]);
+          for (let i = 1; i < state.planned_waypoints.length; i++) {
+            const p = toCanvas(state.planned_waypoints[i]);
+            ctx.lineTo(p[0], p[1]);
+          }
+          ctx.stroke();
+
+          // Waypoint dots with gradient (later = darker)
+          const n = state.planned_waypoints.length;
+          for (let i = 0; i < n; i++) {
+            const wp = toCanvas(state.planned_waypoints[i]);
+            const t = n <= 1 ? 1 : i / (n - 1);
+            const light = 70 - t * 35; // percent
+            ctx.fillStyle = `hsl(5, 80%, ${light}%)`;
+            ctx.beginPath();
+            ctx.arc(wp[0], wp[1], 3, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+
+        // Driven path (yellow)
+        if (trail.length > 1) {
+          ctx.strokeStyle = "rgba(255,209,102,0.85)";
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          const p0 = toCanvas(trail[0]);
+          ctx.moveTo(p0[0], p0[1]);
+          for (let i = 1; i < trail.length; i++) {
+            const p = toCanvas(trail[i]);
+            ctx.lineTo(p[0], p[1]);
+          }
+          ctx.stroke();
+        }
+
+        // Current waypoint
+        if (state.current_waypoints && state.current_waypoints.length > 0) {
+          const wp = toCanvas(state.current_waypoints[0]);
+          ctx.fillStyle = "#ff5c5c";
+          ctx.beginPath();
+          ctx.arc(wp[0], wp[1], 6, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Start / End
+        if (state.start) {
+          const s = toCanvas(state.start);
+          ctx.fillStyle = "#70d6ff";
+          ctx.beginPath();
+          ctx.arc(s[0], s[1], 6, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        if (state.end) {
+          const e = toCanvas(state.end);
+          ctx.fillStyle = "#a0ff80";
+          ctx.beginPath();
+          ctx.arc(e[0], e[1], 6, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Rehkitz + Avoid radius
+        if (state.rehkitz_positions) {
+          for (const r of state.rehkitz_positions) {
+            const p = toCanvas(r);
+            ctx.fillStyle = "#8b5a2b";
+            ctx.beginPath();
+            ctx.arc(p[0], p[1], 5, 0, Math.PI * 2);
+            ctx.fill();
+
+            if (state.params && state.params.avoid_radius) {
+              const ar = state.params.avoid_radius;
+              const edge = toCanvas([r[0] + ar, r[1]]);
+              const radiusPx = Math.abs(edge[0] - p[0]);
+              ctx.strokeStyle = "rgba(139,90,43,0.35)";
+              ctx.lineWidth = 1.5;
+              ctx.beginPath();
+              ctx.arc(p[0], p[1], radiusPx, 0, Math.PI * 2);
+              ctx.stroke();
+            }
+          }
+        }
+
+        // Rover pose
+        if (state.rover) {
+          const p = toCanvas(state.rover);
+          ctx.fillStyle = "#e0892f";
+          ctx.beginPath();
+          ctx.arc(p[0], p[1], 7, 0, Math.PI * 2);
+          ctx.fill();
+
+          if (state.rover_yaw !== undefined) {
+            const len = 16;
+            const dx = Math.cos(state.rover_yaw) * len;
+            const dy = Math.sin(state.rover_yaw) * len;
+            ctx.strokeStyle = "#e0892f";
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(p[0], p[1]);
+            ctx.lineTo(p[0] + dx, p[1] - dy);
+            ctx.stroke();
+          }
+        }
+      }
+
+      function parsePoints(text) {
+        const pts = [];
+        const lines = text.replace(/;/g, "\n").split("\n");
+        for (const raw of lines) {
+          const s = raw.trim();
+          if (!s) continue;
+          const parts = s.replace(/,/g, " ").replace(/\//g, " ").split(/\s+/);
+          if (parts.length < 2) continue;
+          pts.push([parseFloat(parts[0]), parseFloat(parts[1])]);
+        }
+        return pts;
+      }
+
+      function previewStateFromForm(pose) {
+        const form = document.getElementById("startForm");
+        const data = new FormData(form);
+        const corners = parsePoints(data.get("field_corners") || "");
+        const rehkitz = parsePoints(data.get("rehkitz_positions") || "");
+        const start = parsePoints(data.get("start") || "");
+        const end = parsePoints(data.get("end") || "");
+        const lane = parseFloat(data.get("lane_spacing") || "0");
+        const avoid = parseFloat(data.get("avoid_radius") || "0.5");
+        const lidarOn = data.get("enable_lidar_avoid") === "on";
+        const rehkitzOn = data.get("enable_rehkitz_avoid") === "on";
+        return {
+          start: start[0] || (corners[0] || null),
+          end: end[0] || (corners[0] || null),
+          field_corners: corners,
+          rehkitz_positions: rehkitz,
+          planned_waypoints: [],
+          current_waypoints: [],
+          current_index: 0,
+          rover: pose ? [pose.x, pose.y] : null,
+          rover_yaw: pose ? pose.yaw : null,
+          params: { lane_spacing: lane, avoid_radius: avoid, enable_lidar_avoid: lidarOn, enable_rehkitz_avoid: rehkitzOn }
+        };
+      }
+
+      async function refresh() {
+        try {
+          const [poseRes, statusRes, batRes] = await Promise.all([
+            fetch("/telemetry/pose"),
+            fetch("/mission/status"),
+            fetch("/telemetry/battery")
+          ]);
+
+          const pose = poseRes.ok ? await poseRes.json() : null;
+          const status = statusRes.ok ? await statusRes.json() : {};
+          const battery = batRes.ok ? await batRes.json() : {};
+
+          missionStatus.textContent = "Mission: " + (status.mission || "IDLE");
+
+          const rehkitz = status.rehkitz || null;
+          const liveState = rehkitz ? {
+            start: rehkitz.start,
+            end: rehkitz.end,
+            field_corners: rehkitz.field_corners,
+            rehkitz_positions: rehkitz.rehkitz_positions,
+            planned_waypoints: rehkitz.planned_waypoints,
+            current_waypoints: rehkitz.current_waypoints,
+            current_index: rehkitz.current_index,
+            rover: pose ? [pose.x, pose.y] : null,
+            rover_yaw: pose ? pose.yaw : null,
+            params: rehkitz.params || {}
+          } : null;
+
+          if (pose) {
+            if (!filteredPose) {
+              filteredPose = { x: pose.x, y: pose.y, yaw: pose.yaw };
+            } else {
+              const a = 0.2;
+              filteredPose.x = filteredPose.x * (1 - a) + pose.x * a;
+              filteredPose.y = filteredPose.y * (1 - a) + pose.y * a;
+              filteredPose.yaw = filteredPose.yaw * (1 - a) + pose.yaw * a;
+            }
+          }
+
+          const poseForDraw = filteredPose || pose;
+          const state = liveState || previewStateFromForm(poseForDraw);
+          if (poseForDraw) {
+            const last = trail[trail.length - 1];
+            const cur = [poseForDraw.x, poseForDraw.y];
+            if (!last || Math.hypot(cur[0] - last[0], cur[1] - last[1]) > 0.02) {
+              trail.push(cur);
+              if (trail.length > 800) trail.shift();
+            }
+          }
+
+          drawState(state);
+
+          roverInfo.innerHTML = `
+            <div>Position</div><div>${poseForDraw ? fmt(poseForDraw.x) + ", " + fmt(poseForDraw.y) : "-"}</div>
+            <div>Yaw</div><div>${poseForDraw ? fmt(poseForDraw.yaw) : "-"}</div>
+            <div>Batterie</div><div>${battery.battery_voltage ? fmt(battery.battery_voltage) + " V" : "-"}</div>
+          `;
+
+          missionInfo.innerHTML = `
+            <div>Rehkitz</div><div>${state.rehkitz_positions ? state.rehkitz_positions.length : 0}</div>
+            <div>Waypoint</div><div>${state.current_waypoints ? state.current_waypoints.length : "-"}</div>
+            <div>Active Avoid</div><div>${rehkitz ? (rehkitz.active_avoid ?? "-") : "-"}</div>
+          `;
+
+          const params = state.params || {};
+          paramInfo.innerHTML = `
+            <div>Lane</div><div>${params.lane_spacing ?? "-"}</div>
+            <div>Avoid R</div><div>${params.avoid_radius ?? "-"}</div>
+            <div>Lidar D</div><div>${params.lidar_detect_dist ?? "-"}</div>
+          `;
+
+          const list = document.getElementById("rehkitzList");
+          if (state.rehkitz_positions && state.rehkitz_positions.length > 0) {
+            list.innerHTML = state.rehkitz_positions
+              .map((p, i) => `<div class="kv"><div>${i}</div><div>${fmt(p[0])}, ${fmt(p[1])}</div><div><button data-idx="${i}" class="rehkitzDel">Löschen</button></div></div>`)
+              .join("");
+            list.querySelectorAll(".rehkitzDel").forEach((btn) => {
+              btn.addEventListener("click", async () => {
+                const idx = btn.getAttribute("data-idx");
+                await fetch(`/mission/rehkitz/remove?index=${idx}`, { method: "POST" });
+              });
+            });
+          } else {
+            list.innerHTML = "<div class=\"muted\">Keine Rehkitze</div>";
+          }
+        } catch (err) {
+          console.log("refresh error", err);
+        }
+      }
+
+      setInterval(refresh, 500);
+      refresh();
+
+      document.getElementById("startForm").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const form = e.target;
+        const data = new FormData(form);
+        try {
+          await fetch("/mission/rehkitz/start_form", {
+            method: "POST",
+            body: data
+          });
+        } catch (err) {
+          console.log("start error", err);
+        }
+      });
+
+      document.getElementById("stopBtn").addEventListener("click", async () => {
+        try {
+          await fetch("/mission/cancel", { method: "POST" });
+        } catch (err) {
+          console.log("stop error", err);
+        }
+      });
+
+      document.getElementById("rehkitzAddBtn").addEventListener("click", async (e) => {
+        e.preventDefault();
+        const x = document.getElementById("rehkitzX").value;
+        const y = document.getElementById("rehkitzY").value;
+        if (!x || !y) return;
+        try {
+          await fetch(`/mission/rehkitz/add?x=${x}&y=${y}`, { method: "POST" });
+          document.getElementById("rehkitzMsg").textContent = "Rehkitz hinzugefügt";
+          setTimeout(() => (document.getElementById("rehkitzMsg").textContent = ""), 1500);
+        } catch (err) {
+          console.log("rehkitz add error", err);
+        }
+      });
+
+      // Click-to-add on map
+      map.addEventListener("click", async (e) => {
+        const rect = map.getBoundingClientRect();
+        const x = e.clientX - rect.left;
+        const y = e.clientY - rect.top;
+
+        // Use last computed transform by re-deriving from current state
+        try {
+          const statusRes = await fetch("/mission/status");
+          const status = statusRes.ok ? await statusRes.json() : {};
+          const rehkitz = status.rehkitz || null;
+          const corners = rehkitz?.field_corners || [];
+          const pts = [];
+          if (corners.length) pts.push(...corners);
+          if (rehkitz?.rehkitz_positions) pts.push(...rehkitz.rehkitz_positions);
+          if (!pts.length) return;
+
+          let minX = pts[0][0], maxX = pts[0][0], minY = pts[0][1], maxY = pts[0][1];
+          for (const [px, py] of pts) {
+            minX = Math.min(minX, px);
+            maxX = Math.max(maxX, px);
+            minY = Math.min(minY, py);
+            maxY = Math.max(maxY, py);
+          }
+          const pad = 0.8;
+          minX -= pad; maxX += pad; minY -= pad; maxY += pad;
+
+          const scaleX = map.width / (maxX - minX);
+          const scaleY = map.height / (maxY - minY);
+          const scale = Math.min(scaleX, scaleY);
+          const offsetX = (map.width - (maxX - minX) * scale) / 2;
+          const offsetY = (map.height - (maxY - minY) * scale) / 2;
+
+          const wx = (x - offsetX) / scale + minX;
+          const wy = (map.height - y - offsetY) / scale + minY;
+
+          await fetch(`/mission/rehkitz/add?x=${wx}&y=${wy}`, { method: "POST" });
+          document.getElementById("rehkitzMsg").textContent = "Rehkitz gesetzt";
+          setTimeout(() => (document.getElementById("rehkitzMsg").textContent = ""), 1500);
+        } catch (err) {
+          console.log("map click add error", err);
+        }
+      });
+
+      document.getElementById("previewBtn").addEventListener("click", () => {
+        const state = previewStateFromForm();
+        drawState(state);
+      });
+
+      const speedSlider = document.getElementById("speedSlider");
+      const speedValue = document.getElementById("speedValue");
+      speedSlider.addEventListener("input", () => {
+        speedValue.textContent = speedSlider.value;
+      });
+      speedSlider.addEventListener("change", async () => {
+        try {
+          await fetch(`/settings/rover_max_speed?value=${speedSlider.value}`, { method: "POST" });
+        } catch (err) {
+          console.log("speed error", err);
+        }
+      });
+
+      // Apply default max speed on load
+      (async () => {
+        try {
+          await fetch(`/settings/rover_max_speed?value=${speedSlider.value}`, { method: "POST" });
+        } catch (err) {
+          console.log("speed init error", err);
+        }
+      })();
+
+      document.querySelectorAll('input[name="poseSource"]').forEach((el) => {
+        el.addEventListener("change", async () => {
+          try {
+            await fetch(`/settings/pose_source?value=${el.value}`, { method: "POST" });
+          } catch (err) {
+            console.log("pose source error", err);
+          }
+        });
+      });
+
+      document.querySelectorAll('input[name="yawSource"]').forEach((el) => {
+        el.addEventListener("change", async () => {
+          try {
+            await fetch(`/settings/yaw_source?value=${el.value}`, { method: "POST" });
+          } catch (err) {
+            console.log("yaw source error", err);
+          }
+        });
+      });
+    </script>
+  </body>
+</html>

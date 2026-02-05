@@ -46,6 +46,11 @@ class Settings(BaseSettings):
     TOPIC_SET_YAW: str = "/set_yaw" 
     TOPIC_ODOM: str = "/odom"
     TOPIC_LIDAR: str = "/lidar_yaw_estimate"
+    TOPIC_LIDAR_SCAN: str = "/scan"
     TOPIC_IMU: str = "/imu/data_raw"
     TOPIC_LOCOPOS: str = "/locopos_filtered"
+
+    # --- Pose selection (GUI configurable) ---
+    POSE_SOURCE: str = "odom_filtered"   # "odom_filtered" | "locopos_filtered"
+    YAW_SOURCE: str = "heading"          # "heading" | "lidar" | "odom"
 settings = Settings()

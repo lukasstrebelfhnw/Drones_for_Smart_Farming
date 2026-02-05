@@ -1,6 +1,7 @@
 import threading
 import math
 from dsf.core import convert
+from dsf.app.settings import settings
 
 def _safe_cov(mat36, idx, default=0.0):
     try:
@@ -45,6 +46,14 @@ class TelemetryStore:
             "lidar_cov_yaw": 0.0,
             "lidar_stamp": 0.0,
             "lidar_ok": True,
+
+            # --- lidar scan (sensor_msgs/LaserScan) ---
+            "scan_ranges": [],
+            "scan_angle_min": 0.0,
+            "scan_angle_increment": 0.0,
+            "scan_range_min": 0.0,
+            "scan_range_max": 0.0,
+            "scan_stamp": 0.0,
 
             # --- odom ---
             "odom_stamp": 0.0,
@@ -181,6 +190,29 @@ class TelemetryStore:
             self.data["lidar_cov_yaw"] = cov_yaw
             self.data["lidar_ok"] = ok
 
+    def update_lidar_scan(self, msg: dict):
+        """sensor_msgs/msg/LaserScan"""
+        try:
+            stamp = convert._stamp_to_float(msg.get("header", {}).get("stamp"))
+            angle_min = float(msg.get("angle_min", 0.0))
+            angle_inc = float(msg.get("angle_increment", 0.0))
+            range_min = float(msg.get("range_min", 0.0))
+            range_max = float(msg.get("range_max", 0.0))
+            ranges = msg.get("ranges", [])
+            if not isinstance(ranges, list):
+                raise ValueError("ranges not list")
+        except (KeyError, TypeError, ValueError):
+            print("TelemetryStore.update_lidar_scan: invalid message format")
+            return
+
+        with self._lock:
+            self.data["scan_stamp"] = stamp
+            self.data["scan_angle_min"] = angle_min
+            self.data["scan_angle_increment"] = angle_inc
+            self.data["scan_range_min"] = range_min
+            self.data["scan_range_max"] = range_max
+            self.data["scan_ranges"] = ranges
+
     def update_odometry_raw(self, msg: dict):
         """
         nav_msgs/msg/Odometry (raw, i.e. /odom)
@@ -232,11 +264,12 @@ class TelemetryStore:
 
     def get_pose2d_filtered(self):
         with self._lock:
+            x, y, yaw, ts = self._select_pose_locked()
             return {
-                "x": self.data["x"],
-                "y": self.data["y"],
-                "yaw": self.data["yaw"],
-                "timestamp": self.data["timestamp"],
+                "x": x,
+                "y": y,
+                "yaw": yaw,
+                "timestamp": ts,
             }
     
     def get_heading(self):
@@ -278,6 +311,17 @@ class TelemetryStore:
                 "timestamp": self.data["lidar_stamp"],
                 "ok": self.data["lidar_ok"],
             }
+
+    def get_lidar_scan(self):
+        with self._lock:
+            return {
+                "ranges": list(self.data["scan_ranges"]),
+                "angle_min": self.data["scan_angle_min"],
+                "angle_increment": self.data["scan_angle_increment"],
+                "range_min": self.data["scan_range_min"],
+                "range_max": self.data["scan_range_max"],
+                "timestamp": self.data["scan_stamp"],
+            }
         
     def get_odom_raw(self):
         with self._lock:
@@ -293,4 +337,39 @@ class TelemetryStore:
 
     def get_latest(self):
         with self._lock:
-            return dict(self.data)
+            d = dict(self.data)
+            x, y, yaw, ts = self._select_pose_locked()
+            d["x"] = x
+            d["y"] = y
+            d["yaw"] = yaw
+            d["timestamp"] = ts
+            return d
+
+    def _select_pose_locked(self):
+        # choose x/y source
+        if settings.POSE_SOURCE == "locopos_filtered":
+            if self.data["loco_ok"] and self.data["loco_stamp"] != 0.0:
+                x = self.data["loco_x"]
+                y = self.data["loco_y"]
+                ts = self.data["loco_stamp"]
+            else:
+                x = self.data["x"]
+                y = self.data["y"]
+                ts = self.data["timestamp"]
+        else:
+            x = self.data["x"]
+            y = self.data["y"]
+            ts = self.data["timestamp"]
+
+        # choose yaw source
+        if settings.YAW_SOURCE == "lidar":
+            if self.data["lidar_ok"] and self.data["lidar_stamp"] != 0.0:
+                yaw = self.data["lidar_yaw"]
+            else:
+                yaw = self.data["yaw"]
+        elif settings.YAW_SOURCE == "odom":
+            yaw = self.data["fused_yaw"]
+        else:
+            yaw = self.data["heading_yaw"] if self.data["heading_yaw"] != 0.0 else self.data["yaw"]
+
+        return float(x), float(y), float(yaw), float(ts)

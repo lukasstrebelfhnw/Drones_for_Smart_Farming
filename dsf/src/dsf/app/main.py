@@ -39,6 +39,7 @@ def main():
     ws_rover.subscribe(f"{ns}{settings.TOPIC_BATTERY}", telemetry_rover.update_battery)
     ws_rover.subscribe(f"{ns}{settings.TOPIC_ODOM}", telemetry_rover.update_odometry_raw)
     ws_rover.subscribe(f"{ns}{settings.TOPIC_LIDAR}", telemetry_rover.update_lidar_yaw_estimate)
+    ws_rover.subscribe(f"{ns}{settings.TOPIC_LIDAR_SCAN}", telemetry_rover.update_lidar_scan)
     ws_rover.subscribe(f"{ns}{settings.TOPIC_IMU}", telemetry_rover.update_imu)
     ws_rover.subscribe(f"{ns}{settings.TOPIC_LOCOPOS}", telemetry_rover.update_locopos_filtered)
 
