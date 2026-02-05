@@ -184,15 +184,15 @@
             <div class="row-2">
               <div>
                 <label>Fahrgassenabstand (m)</label>
-                <input name="lane_spacing" type="number" step="0.01" value="0.3" required />
+                <input name="lane_spacing" type="number" step="0.01" value="0.5" required />
               </div>
               <div>
                 <label>Umfahrungsradius (m)</label>
-                <input name="avoid_radius" type="number" step="0.01" value="0.5" required />
+                <input name="avoid_radius" type="number" step="0.01" value="0.2" required />
               </div>
             </div>
             <label>
-              <input name="enable_lidar_avoid" type="checkbox" value="1" checked />
+              <input name="enable_lidar_avoid" type="checkbox" value="1" />
               Lidar-Umfahrung aktiv
             </label>
             <label>
@@ -769,7 +769,7 @@
       speedSlider.addEventListener("input", () => {
         speedValue.textContent = speedSlider.value;
       });
-      speedSlider.addEventListener("change", async () => {
+      speedSlider.addEventListener("input", async () => {
         try {
           await fetch(`/settings/rover_max_speed?value=${speedSlider.value}`, { method: "POST" });
         } catch (err) {

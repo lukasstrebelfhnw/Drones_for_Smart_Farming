@@ -1,5 +1,6 @@
 import threading
 import math
+import time
 from dsf.core import convert
 from dsf.app.settings import settings
 
@@ -65,6 +66,8 @@ class TelemetryStore:
             "odom_wz": 0.0,
         }
         self._lock = threading.Lock()
+        self._pose_stable = None  # [x, y, yaw]
+        self._pose_last_t = None
 
     def update_odometry(self, msg: dict):
         """nav_msgs/msg/Odometry (odometry/filtered)"""
@@ -372,4 +375,42 @@ class TelemetryStore:
         else:
             yaw = self.data["heading_yaw"] if self.data["heading_yaw"] != 0.0 else self.data["yaw"]
 
-        return float(x), float(y), float(yaw), float(ts)
+        if not settings.POSE_STABILIZE_ENABLE:
+            return float(x), float(y), float(yaw), float(ts)
+
+        # Stabilize pose with jump rejection + LPF
+        t = ts if ts > 0.0 else time.monotonic()
+        if self._pose_last_t is None:
+            self._pose_last_t = t
+            self._pose_stable = [float(x), float(y), float(yaw)]
+            return float(x), float(y), float(yaw), float(ts)
+
+        dt = max(0.0, min(0.2, float(t - self._pose_last_t)))
+        self._pose_last_t = t
+
+        sx, sy, syaw = self._pose_stable if self._pose_stable is not None else (float(x), float(y), float(yaw))
+
+        # Reject large jumps based on speed
+        if dt > 0.02:
+            dx = float(x) - sx
+            dy = float(y) - sy
+            dist = math.hypot(dx, dy)
+            if dist / dt > settings.POSE_JUMP_MPS:
+                x, y = sx, sy
+
+            dyaw = convert.wrap_angle(float(yaw) - syaw)
+            if abs(dyaw) / dt > settings.YAW_JUMP_RPS:
+                yaw = syaw
+
+        # Low-pass filter
+        a = max(0.0, min(1.0, float(settings.POSE_LPF_ALPHA)))
+        if a > 0.0:
+            sx = sx * (1.0 - a) + float(x) * a
+            sy = sy * (1.0 - a) + float(y) * a
+            dyaw = convert.wrap_angle(float(yaw) - syaw)
+            syaw = convert.wrap_angle(syaw + dyaw * a)
+        else:
+            sx, sy, syaw = float(x), float(y), float(yaw)
+
+        self._pose_stable = [sx, sy, syaw]
+        return float(sx), float(sy), float(syaw), float(ts)

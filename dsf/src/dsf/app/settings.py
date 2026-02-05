@@ -53,4 +53,10 @@ class Settings(BaseSettings):
     # --- Pose selection (GUI configurable) ---
     POSE_SOURCE: str = "odom_filtered"   # "odom_filtered" | "locopos_filtered"
     YAW_SOURCE: str = "heading"          # "heading" | "lidar" | "odom"
+
+    # --- Pose stabilization ---
+    POSE_STABILIZE_ENABLE: bool = True
+    POSE_LPF_ALPHA: float = 0.15        # [0..1] low-pass smoothing
+    POSE_JUMP_MPS: float = 0.6          # [m/s] reject faster jumps
+    YAW_JUMP_RPS: float = 2.0           # [rad/s] reject faster jumps
 settings = Settings()
